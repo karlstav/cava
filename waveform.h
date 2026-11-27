@@ -10,23 +10,25 @@ enum waveform_channel { WAVEFORM_AVERAGE, WAVEFORM_LEFT, WAVEFORM_RIGHT };
 // Mono history uses absolute audio-frame indices, including initial silence at negative indices.
 // Storage compaction must not change the presentation cursor or trigger identity.
 struct waveform_history {
-    double *samples;
-    int length, capacity, keep, window, rate, lookback, delay, frame, max_delay;
-    int64_t first, end, last_time, last_trigger, trigger_time;
+    double *samples, *trace;
+    int length, capacity, keep, window, rate, lookback, warmup, delay, frame, max_delay;
+    int64_t first, end, last_time, left_trigger, right_trigger;
     double cursor, gain_cursor;
-    int running, started, waiting;
+    int running, started;
     double *min, *max;
 };
 
 static inline int waveform_init(struct waveform_history *h, int rate, int duration_ms, int bars,
-                                int block_frames, int framerate) {
+                                int block_frames, int framerate, int sync) {
     h->rate = rate;
     h->window = (int64_t)rate * duration_ms / 1000;
 
     if (h->window < 1)
         h->window = 1;
 
-    h->lookback = rate / 20;
+    // Allow a full 20 Hz cycle on either side of the displayed time, including rounding.
+    h->lookback = sync ? (rate + 19) / 20 + 1 : 0;
+    h->warmup = sync ? 100 + rate / 500 : 0;
     h->frame = (rate + framerate - 1) / framerate;
 
     // Two visual frames, or one input block plus a frame, whichever is longer. The extra frame
@@ -38,22 +40,24 @@ static inline int waveform_init(struct waveform_history *h, int rate, int durati
     // The delay can grow later to fit larger blocks, so the history is sized for that.
     // Right after a block arrives the cursor can trail the end by up to twice the delay.
     h->max_delay = h->delay > rate / 4 ? h->delay : rate / 4;
-    h->keep = h->window + h->lookback + 2 * h->max_delay + rate / 10 + 100;
+    h->keep = h->window + 2 * h->lookback + h->warmup + 2 * h->max_delay + rate / 10;
     h->capacity = 2 * h->keep;
     h->length = h->keep;
     h->first = -h->keep;
     h->cursor = -h->delay;
     h->gain_cursor = h->cursor;
-    h->last_trigger = INT64_MIN;
+    h->left_trigger = h->right_trigger = INT64_MIN;
+    h->trace = sync ? malloc(h->window * sizeof(double)) : NULL;
     h->samples = calloc(h->capacity, sizeof(double));
     h->min = calloc(bars, sizeof(double));
     h->max = calloc(bars, sizeof(double));
 
-    return h->samples && h->min && h->max;
+    return h->samples && h->min && h->max && (!sync || h->trace);
 }
 
 static inline void waveform_free(struct waveform_history *h) {
     free(h->samples);
+    free(h->trace);
     free(h->min);
     free(h->max);
     memset(h, 0, sizeof(*h));
@@ -92,12 +96,6 @@ static inline void waveform_push(struct waveform_history *h, const double *in, i
     h->first = h->end - h->length;
 }
 
-static inline void waveform_reset_trigger(struct waveform_history *h) {
-    h->last_trigger = INT64_MIN;
-    h->waiting = 0;
-    h->gain_cursor = h->cursor;
-}
-
 static inline void waveform_discontinuity(struct waveform_history *h, int bars) {
     memset(h->samples, 0, h->capacity * sizeof(double));
     memset(h->min, 0, bars * sizeof(double));
@@ -106,7 +104,8 @@ static inline void waveform_discontinuity(struct waveform_history *h, int bars) 
     h->first = h->end - h->keep;
     h->cursor = h->end - h->delay;
     h->started = h->running = 0;
-    waveform_reset_trigger(h);
+    h->left_trigger = h->right_trigger = INT64_MIN;
+    h->gain_cursor = h->cursor;
 }
 
 // Some backends negotiate a larger quantum than the requested block size. Increase the
@@ -119,7 +118,6 @@ static inline void waveform_buffer(struct waveform_history *h, int block_frames)
     if (need > h->delay) {
         h->delay = need;
         h->running = 0;
-        waveform_reset_trigger(h);
     }
 }
 
@@ -132,7 +130,7 @@ static inline void waveform_advance(struct waveform_history *h, int64_t now) {
             return;
         h->started = h->running = 1;
         h->cursor = h->end - h->delay;
-        waveform_reset_trigger(h);
+        h->gain_cursor = h->cursor;
         return;
     }
 
@@ -141,10 +139,11 @@ static inline void waveform_advance(struct waveform_history *h, int64_t now) {
     if (lag < 2 * h->delay)
         lag = 2 * h->delay;
 
-    if (h->cursor - h->window - h->lookback - 100 < h->first || h->end - h->cursor > lag) {
+    if (h->cursor - h->window - 2 * h->lookback - h->warmup < h->first ||
+        h->end - h->cursor > lag) {
         h->cursor = h->end - h->delay;
         h->running = 1;
-        waveform_reset_trigger(h);
+        h->gain_cursor = h->cursor;
         return;
     }
 
@@ -163,25 +162,70 @@ static inline void waveform_advance(struct waveform_history *h, int64_t now) {
     }
 }
 
-// Last rising crossing of a low-passed signal, with hysteresis and filter warmup.
-static inline int waveform_trigger(const double *in, int search) {
-    const int warmup = 100;
-    if (search <= warmup)
-        return -1;
+// Signed, gain-independent shape match. Stratify up to 128 samples with golden-ratio
+// offsets so harmonic tones neither land on periodic zero crossings nor alias coherently.
+static inline double waveform_match(const double *a, const double *b, int length) {
+    double dot = 0.0, aa = 0.0, bb = 0.0;
+    int count = length < 128 ? length : 128;
+    for (int k = 0; k < count; k++) {
+        int i = k;
+        if (length > 128) {
+            int base = (int)((int64_t)k * length / 128);
+            int next = (int)((int64_t)(k + 1) * length / 128);
+            uint32_t frac = (uint32_t)(k + 1) * 2654435761U;
+            i = base + (int)(((uint64_t)frac * (uint32_t)(next - base)) >> 32);
+        }
+        dot += a[i] * b[i];
+        aa += a[i] * a[i];
+        bb += b[i] * b[i];
+    }
 
+    // The fixed sample positions can miss every pulse in a sparse periodic signal.
+    if (count < length && (!aa || !bb)) {
+        dot = aa = bb = 0.0;
+        for (int i = 0; i < length; i++) {
+            dot += a[i] * b[i];
+            aa += a[i] * a[i];
+            bb += b[i] * b[i];
+        }
+    }
+    return aa && bb ? dot / sqrt(aa * bb) : 0.0;
+}
+
+static inline double waveform_score(const struct waveform_history *h, int ref, int edge,
+                                    int distance) {
+    double match = 1.0;
+    if (ref >= 0 && ref != edge)
+        match = waveform_match(h->samples + ref, h->samples + edge, h->window);
+    return match < 0.5 ? -1.0 : match - 0.25 * distance / h->lookback;
+}
+
+// Find a matching rising crossing in [lo, hi]. For a left endpoint, also score the
+// known crossing just before lo so a nearer but weaker match cannot displace it.
+static inline int waveform_trigger(const struct waveform_history *h, int lo, int hi, int ref,
+                                   int prefer_latest, int trigger) {
+    if (lo > hi)
+        return trigger;
+
+    const double *in = h->samples;
+    int from = lo > h->warmup ? lo - h->warmup : 0;
+    // The filtered crossing can lag the raw edge. Only inspect already presented samples.
+    int end = (int)((int64_t)floor(h->cursor) - h->first);
+    if (end - hi > h->warmup)
+        end = hi + h->warmup;
+    double alpha = 2400.0 / (2400.0 + h->rate);
     double y = 0.0, peak = 0.0;
-    for (int f = 0; f < search; f++) {
-        y += 0.05 * (in[f] - y);
+    for (int f = from; f < end; f++) {
+        y += alpha * (in[f] - y);
         if (fabs(y) > peak)
             peak = fabs(y);
     }
 
     y = 0.0;
-    int armed = 0, trigger = -1, last_negative = -1;
-    for (int f = 0; f < search; f++) {
-        y += 0.05 * (in[f] - y);
-        if (f < warmup)
-            continue;
+    int armed = 0, last_negative = -1;
+    double best_score = trigger < 0 ? -1.0 : waveform_score(h, ref, trigger, hi - trigger);
+    for (int f = from; f < end; f++) {
+        y += alpha * (in[f] - y);
 
         if (y < -0.1 * peak && !armed) {
             armed = 1;
@@ -195,45 +239,64 @@ static inline int waveform_trigger(const double *in, int search) {
             if (in[f] < 0.0)
                 last_negative = f;
         } else {
-            trigger = (in[f] < 0.0 || last_negative < 0) ? f : last_negative + 1;
+            int edge = (in[f] < 0.0 || last_negative < 0) ? f : last_negative + 1;
             armed = 0;
+            if (edge < lo || edge > hi)
+                continue;
+            int distance = prefer_latest ? hi - edge : edge - lo;
+            double score = waveform_score(h, ref, edge, distance);
+            if (score > best_score) {
+                trigger = edge;
+                best_score = score;
+            }
         }
     }
 
     return trigger;
 }
 
-// -1 holds the previous envelope. Old crossings cannot extend the 100 ms trigger-loss hold.
-static inline int waveform_select(struct waveform_history *h, int64_t now, int sync) {
-    int64_t end = (int64_t)floor(h->cursor);
-    int offset = (int)(end - h->window - h->first);
+// Present one search interval behind the latest complete window. Interpolate between
+// complete, phase-aligned sweeps instead of holding a frame until the next bass cycle.
+static inline const double *waveform_view(struct waveform_history *h) {
+    int64_t time = (int64_t)floor(h->cursor) - h->window - h->lookback;
+    int target = (int)(time - h->first);
+    if (!h->trace)
+        return h->samples + target;
 
-    if (!sync)
-        return offset;
-
-    int from = offset - h->lookback - 100;
-    if (from < 0)
-        from = 0;
-
-    int trigger = waveform_trigger(h->samples + from, offset - from + 1);
-    if (trigger >= 0) {
-        trigger += from;
-        int64_t absolute = h->first + trigger;
-
-        if (absolute > h->last_trigger) {
-            h->last_trigger = absolute;
-            h->trigger_time = now;
-            h->waiting = 1;
-            return trigger;
+    if (h->left_trigger < h->first || time < h->left_trigger || time >= h->right_trigger) {
+        int lo = target - h->lookback;
+        // After a cursor jump, an old sweep can still identify the right phase even
+        // when it is too far behind to serve as an interpolation endpoint.
+        int ref = -1;
+        if (h->right_trigger >= h->first && h->right_trigger <= time)
+            ref = (int)(h->right_trigger - h->first);
+        int left = ref >= lo ? ref : -1;
+        left = waveform_trigger(h, left >= 0 ? left + 1 : lo, target, ref, 1, left);
+        int right =
+            left < 0 ? -1 : waveform_trigger(h, target + 1, left + h->lookback, left, 0, -1);
+        if (right < 0 && ref >= 0) {
+            // A new note may already have its own pair. Try it before showing a rolling frame.
+            int fresh = waveform_trigger(h, lo, target, -1, 1, -1);
+            if (fresh >= 0 && fresh != left) {
+                left = fresh;
+                right = waveform_trigger(h, target + 1, left + h->lookback, left, 0, -1);
+            }
         }
+        if (right < 0) {
+            h->left_trigger = h->right_trigger = INT64_MIN;
+            return h->samples + target; // No matching pair: free-run at the same latency.
+        }
+        left = waveform_trigger(h, left + 1, target, right, 1, left);
+        h->left_trigger = h->first + left;
+        h->right_trigger = h->first + right;
     }
 
-    if (!h->waiting) {
-        h->trigger_time = now;
-        h->waiting = 1;
-    }
-
-    return now - h->trigger_time < 100000000LL ? -1 : offset;
+    const double *a = h->samples + (h->left_trigger - h->first);
+    const double *b = h->samples + (h->right_trigger - h->first);
+    double mix = (double)(time - h->left_trigger) / (h->right_trigger - h->left_trigger);
+    for (int i = 0; i < h->window; i++)
+        h->trace[i] = a[i] + mix * (b[i] - a[i]);
+    return h->trace;
 }
 
 static inline double waveform_envelope(struct waveform_history *h, const double *window, int bars,

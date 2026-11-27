@@ -282,8 +282,8 @@
 # waveform only: how much audio, in milliseconds, is shown at once. 10 - 250. Default: 50.
 ; waveform_duration = 50
 
-# waveform only: start each frame at a rising zero crossing, like an oscilloscope trigger,
-# so steady tones stand still. 1 = on, 0 = off.
+# waveform only: blend sweeps aligned at rising crossings so steady tones stand still
+# and changes update every frame. Adds about 50 ms of display delay. 1 = on, 0 = off.
 ; waveform_sync = 0
 
 # waveform only: paint the area under the waveform, from the bottom up to the waveform line. 1 = on, 0 = off.

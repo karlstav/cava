@@ -1080,7 +1080,8 @@ Keys:\n\
             int waveform_pixel = 1;
             if (p.waveform) {
                 if (!waveform_init(&waveform, audio.rate, p.waveform_duration, number_of_bars,
-                                   audio.input_buffer_size / audio_channels, p.framerate)) {
+                                   audio.input_buffer_size / audio_channels, p.framerate,
+                                   p.waveform_sync)) {
                     waveform_free(&waveform);
                     cleanup();
                     fprintf(stderr, "Could not allocate waveform history.\n");
@@ -1411,18 +1412,14 @@ Keys:\n\
                 pthread_mutex_unlock(&audio.lock);
 
                 if (p.waveform) {
-                    int64_t now = monotonic_time_ns();
-                    waveform_advance(&waveform, now);
-                    int offset = waveform_select(&waveform, now, p.waveform_sync);
-                    if (offset >= 0) {
-                        double peak = waveform_envelope(&waveform, waveform.samples + offset,
-                                                        number_of_bars, p.sens);
+                    waveform_advance(&waveform, monotonic_time_ns());
+                    const double *view = waveform_view(&waveform);
+                    double peak = waveform_envelope(&waveform, view, number_of_bars, p.sens);
 
-                        double seconds = (waveform.cursor - waveform.gain_cursor) / waveform.rate;
-                        if (p.autosens && seconds > 0.0)
-                            p.sens *= waveform_gain(peak, seconds, &waveform_sens_init);
-                        waveform.gain_cursor = waveform.cursor;
-                    }
+                    double seconds = (waveform.cursor - waveform.gain_cursor) / waveform.rate;
+                    if (p.autosens && seconds > 0.0)
+                        p.sens *= waveform_gain(peak, seconds, &waveform_sens_init);
+                    waveform.gain_cursor = waveform.cursor;
 
                     double total = *dimension_value;
 
