@@ -286,6 +286,9 @@
 # so steady tones stand still. 1 = on, 0 = off.
 ; waveform_sync = 0
 
+# waveform only: paint the area under the waveform, from the bottom up to the waveform line. 1 = on, 0 = off.
+; waveform_underpaint = 0
+
 
 [color]
 

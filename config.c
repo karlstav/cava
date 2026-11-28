@@ -929,6 +929,7 @@ bool load_config(char configPath[PATH_MAX], struct config_params *p, struct erro
     p->waveform = iniparser_getint(ini, "output:waveform", 0);
     p->waveform_sync = iniparser_getint(ini, "output:waveform_sync", 0);
     p->waveform_duration = iniparser_getint(ini, "output:waveform_duration", 50);
+    p->waveform_underpaint = iniparser_getint(ini, "output:waveform_underpaint", 0);
 
     p->sync_updates = iniparser_getint(ini, "output:synchronized_sync", 0);
 
@@ -1101,6 +1102,7 @@ bool load_config(char configPath[PATH_MAX], struct config_params *p, struct erro
     p->waveform = GetPrivateProfileInt("output", "waveform", 0, configPath);
     p->waveform_sync = GetPrivateProfileInt("output", "waveform_sync", 0, configPath);
     p->waveform_duration = GetPrivateProfileInt("output", "waveform_duration", 50, configPath);
+    p->waveform_underpaint = GetPrivateProfileInt("output", "waveform_underpaint", 0, configPath);
 
     // read eq values
     p->userEQ_keys = 0;
