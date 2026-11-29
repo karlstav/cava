@@ -1431,6 +1431,9 @@ Keys:\n\
 
                     waveform_ranges(&waveform, number_of_bars, total, waveform_pixel, bars_raw,
                                     bars_base);
+                    // paint everything under the waveform line, down to the bottom
+                    if (p.waveform_underpaint)
+                        memset(bars_base, 0, number_of_bars * sizeof(int));
                 } else {
                     for (int n = 0; n < raw_number_of_bars; n++) {
                         cava_out[n] *= p.sens;
@@ -1584,8 +1587,10 @@ Keys:\n\
                 }
                 int rc = 0;
                 // the waveform draws each bar from a base, the spectrum from zero
-                const int *base = p.waveform ? bars_base : NULL;
-                const int *previous_base_frame = p.waveform ? previous_base : NULL;
+                // with underpaint the waveform is also drawn from zero.
+                const bool use_base = p.waveform && !p.waveform_underpaint;
+                const int *base = use_base ? bars_base : NULL;
+                const int *previous_base_frame = use_base ? previous_base : NULL;
                 switch (output_mode) {
 #ifdef SDL
                 case OUTPUT_SDL:
