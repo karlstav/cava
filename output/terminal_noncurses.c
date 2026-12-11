@@ -116,9 +116,15 @@ int init_terminal_noncurses(int tty, char *const fg_color_string, char *const bg
     if (vertical_gradient || horizontal_gradient)
         free(gradient_colors);
 
+    // A frame can need more room per cell than the cell itself: with a gradient every
+    // character may get its own color code. Each line also starts with a cursor move and
+    // a color code, which don't shrink with the width, so small terminals need extra room.
+    // Sized in characters (wchar_t for the non-tty buffer) for the worst case.
+    int frame_length = (width * 24 + 64) * lines;
+
     if (tty) {
 
-        ttybuf_length = sizeof(char) * width * lines * 10;
+        ttybuf_length = frame_length;
         ttyframe_buffer = (char *)malloc(ttybuf_length);
         ttyspacestring = (char *)malloc(sizeof(char) * (bar_width + 1));
 
@@ -144,8 +150,9 @@ int init_terminal_noncurses(int tty, char *const fg_color_string, char *const bg
         }
     } else if (!tty) {
 
-        buf_length = WCHAR_SIZE * width * lines * 10;
-        frame_buffer = (wchar_t *)malloc(buf_length);
+        // swprintf takes its size in wide characters, not bytes
+        buf_length = frame_length;
+        frame_buffer = (wchar_t *)malloc(buf_length * sizeof(wchar_t));
         spacestring = (wchar_t *)malloc(WCHAR_SIZE * (bar_width + 1));
 
         // clearing barstrings
