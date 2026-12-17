@@ -1076,7 +1076,7 @@ bool load_config(char configPath[PATH_MAX], struct config_params *p, struct erro
     p->sens = GetPrivateProfileInt("general", "sensitivity", 100, configPath);
     p->autosens = GetPrivateProfileInt("general", "autosens", 1, configPath);
     p->lower_cut_off = GetPrivateProfileInt("general", "lower_cutoff_freq", 50, configPath);
-    p->upper_cut_off = GetPrivateProfileInt("general", "higher_cutoff_freq", 10000, configPath);
+    p->upper_cut_off = GetPrivateProfileInt("general", "higher_cutoff_freq", 8000, configPath);
     p->sleep_timer = GetPrivateProfileInt("general", "sleep_timer", 0, configPath);
     p->live_config = GetPrivateProfileInt("general", "live-config", 0, configPath);
     p->max_height = GetPrivateProfileInt("general", "max_height", 100, configPath) / 100.0;
