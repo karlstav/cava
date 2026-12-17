@@ -123,7 +123,7 @@ struct config_params {
     char bar_delim, frame_delim;
     double monstercat, sens, noise_reduction, max_height, sdl_glsl_gain;
 
-    unsigned int lower_cut_off, upper_cut_off;
+    int lower_cut_off, upper_cut_off;
     double *userEQ;
     enum input_method input;
     enum output_method output;

@@ -752,7 +752,7 @@ Keys:\n\
 
         int audio_channels = audio.channels;
 
-        if (p.upper_cut_off > audio.rate / 2) {
+        if (p.upper_cut_off > (int)(audio.rate / 2)) {
             cleanup();
             fprintf(stderr,
                     "higher cutoff frequency can't be higher than sample rate / 2\nhigher "
