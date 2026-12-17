@@ -609,11 +609,21 @@ bool validate_config(struct config_params *p, struct error_s *error) {
     }
 
     // validate: cutoff
+    if (p->lower_cut_off < 0 || p->upper_cut_off < 0) {
+        write_errorf(error, "cutoff frequencies can't be negative\n");
+        return false;
+    }
     if (p->lower_cut_off == 0)
         p->lower_cut_off++;
     if (p->lower_cut_off > p->upper_cut_off) {
         write_errorf(error,
                      "lower cutoff frequency can't be higher than higher cutoff frequency\n");
+        return false;
+    }
+
+    // validate: sleep_timer
+    if (p->sleep_timer < 0) {
+        write_errorf(error, "sleep_timer can't be negative\n");
         return false;
     }
 
