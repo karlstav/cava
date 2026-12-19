@@ -120,7 +120,8 @@ int init_terminal_noncurses(int tty, char *const fg_color_string, char *const bg
     // character may get its own color code. Each line also starts with a cursor move and
     // a color code, which don't shrink with the width, so small terminals need extra room.
     // Sized in characters (wchar_t for the non-tty buffer) for the worst case.
-    int frame_length = (width * 24 + 64) * lines;
+    // the extra line per bar column leaves room for the peaks, which are drawn after the bars
+    int frame_length = (width * 24 + 64) * (lines + 1);
 
     if (tty) {
 
@@ -402,8 +403,56 @@ static void cell_range(int top, int base, int *low, int *high) {
         *low = *high = 0;
 }
 
+// thin horizontal lines at each eighth of a cell, from the bottom edge up to the top edge
+static const wchar_t *peak_chars[] = {L"\u2581",     L"\U0001FB7B", L"\U0001FB7A", L"\U0001FB79",
+                                      L"\U0001FB78", L"\U0001FB77", L"\U0001FB76", L"\u2594"};
+
+// line (0 = bottom) holding the top eighth of a value, or -1 when the value is empty
+static int top_line(int value) { return value > 0 ? (value - 1) / 8 : -1; }
+
+// peaks are redrawn every frame, because drawing the bars may have cleared them.
+// returns the number of characters added to the frame buffer.
+static int draw_peaks(const int bars[], const int peaks[], const int previous_peaks[],
+                      int number_of_bars, int lines, int bar_width, int bar_spacing, int rest,
+                      int vertical_gradient, int horizontal_gradient, int cx) {
+    int start = cx;
+    for (int i = 0; i < number_of_bars; i++) {
+        int col = 1 + rest + (bar_width + bar_spacing) * i;
+        int bar_line = top_line(bars[i]);
+        int peak_line = top_line(peaks[i]);
+        int previous_peak_line = top_line(previous_peaks[i]);
+
+        // the old peak moved to another line: clear it unless the bar covers it now
+        if (previous_peak_line != peak_line && previous_peak_line > bar_line &&
+            previous_peak_line < lines) {
+            cx += swprintf(frame_buffer + cx, buf_length - cx, L"\033[%d;%dH%ls",
+                           lines - previous_peak_line, col, spacestring);
+        }
+
+        // a cell can only show one character, so the peak is hidden while it shares the
+        // top line of its bar
+        if (peak_line <= bar_line || peak_line >= lines)
+            continue;
+
+        if (vertical_gradient && horizontal_gradient)
+            cx += change_color(peak_line * number_of_bars + i, cx, 0);
+        else if (vertical_gradient)
+            cx += change_color(peak_line, cx, 0);
+        else if (horizontal_gradient)
+            cx += change_color(i, cx, 0);
+
+        cx += swprintf(frame_buffer + cx, buf_length - cx, L"\033[%d;%dH", lines - peak_line, col);
+        for (int n = 0; n < bar_width; n++)
+            cx += swprintf(frame_buffer + cx, buf_length - cx, L"%ls",
+                           peak_chars[(peaks[i] - 1) % 8]);
+    }
+    return cx - start;
+}
+
 int draw_terminal_noncurses(int bars[], int previous_frame[], const int base[],
-                            const int previous_base[], enum orientation orientation, void *config) {
+                            const int previous_base[], const int peaks[],
+                            const int previous_peaks[], enum orientation orientation,
+                            void *config) {
 
     struct config_params *p = (struct config_params *)config;
     int vertical_gradient = p->gradient;
@@ -842,6 +891,16 @@ int draw_terminal_noncurses(int bars[], int previous_frame[], const int base[],
                 }
             }
         }
+    }
+
+    // peaks use the bottom-up line characters, so other orientations, split layouts and
+    // the tty font are not supported yet
+    if (peaks && !tty && !offset && !base && orientation == ORIENT_BOTTOM) {
+        int added = draw_peaks(bars, peaks, previous_peaks, number_of_bars, lines, bar_width,
+                               bar_spacing, rest, vertical_gradient, horizontal_gradient, cx);
+        cx += added;
+        if (added > 0)
+            same_line = 0; // something changed, print the frame
     }
 
     if (same_line != lines) {
