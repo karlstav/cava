@@ -8,5 +8,7 @@ int init_terminal_noncurses(int inAtty, char *const fg_color_string, char *const
                             enum orientation orientation, enum orientation blendDirection);
 void get_terminal_dim_noncurses(int *w, int *h);
 int draw_terminal_noncurses(int bars[], int previous_frame[], const int base[],
-                            const int previous_base[], enum orientation orientation, void *config);
+                            const int previous_base[], const int peaks[],
+                            const int previous_peaks[], enum orientation orientation,
+                            void *config);
 void cleanup_terminal_noncurses(void);

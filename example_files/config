@@ -275,6 +275,7 @@
 ; show_idle_bar_heads = 1
 
 # show a peak marker above each bar that holds for a moment and then slowly falls, 1 = on, 0 = off
+# only supported in the ncurses and noncurses outputs with bottom orientation, not in a tty
 ; peaks = 0
 
 # how long a peak stays in place before it starts to fall, in milliseconds
