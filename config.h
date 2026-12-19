@@ -139,7 +139,7 @@ struct config_params {
         live_config, sdl_width, sdl_height, sdl_x, sdl_y, sdl_full_screen, draw_and_quit, zero_test,
         non_zero_test, reverse, sync_updates, continuous_rendering, disable_blanking,
         show_idle_bar_heads, waveform, waveform_sync, waveform_duration, waveform_underpaint,
-        center_align, split_stereo, left_bottom;
+        center_align, split_stereo, left_bottom, peaks, peak_hold_time, peak_fall_speed;
 
     // non config params, used internally
     int number_of_bars;

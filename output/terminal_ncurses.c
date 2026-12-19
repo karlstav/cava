@@ -263,9 +263,52 @@ static void draw_waveform(int is_tty, int max_value, int bars_count, int bar_wid
     }
 }
 
+// thin horizontal lines at each eighth of a cell, from the bottom edge up to the top edge
+static const wchar_t *peak_heights[] = {L"\u2581",     L"\U0001FB7B", L"\U0001FB7A", L"\U0001FB79",
+                                        L"\U0001FB78", L"\U0001FB77", L"\U0001FB76", L"\u2594"};
+
+// line (0 = bottom) holding the top eighth of a value, or -1 when the value is empty
+static int top_line(int value) { return value > 0 ? (value - 1) / num_bar_heights : -1; }
+
+// peaks are redrawn every frame, because the bar drawing above may have cleared them
+static void draw_peaks(int max_value, int bars_count, int bar_width, int bar_spacing, int rest,
+                       const int bars[], const int peaks[], const int previous_peaks[],
+                       int gradient) {
+    for (int bar = 0; bar < bars_count; bar++) {
+        int cur_col = bar * bar_width + bar * bar_spacing + rest;
+        int bar_line = top_line(bars[bar]);
+        int peak_line = top_line(peaks[bar]);
+        int previous_peak_line = top_line(previous_peaks[bar]);
+
+        // the old peak moved to another line: clear it unless the bar covers it now
+        if (previous_peak_line != peak_line && previous_peak_line > bar_line &&
+            previous_peak_line <= max_value) {
+            for (int col = cur_col, i = 0; i < bar_width; i++, col++) {
+                int x, y;
+                get_screen_coords(previous_peak_line, col, max_value, ORIENT_BOTTOM, &x, &y);
+                mvaddch(y, x, ' ');
+            }
+        }
+
+        // a cell can only show one character, so the peak is hidden while it shares the
+        // top line of its bar
+        if (peak_line <= bar_line || peak_line > max_value)
+            continue;
+
+        if (gradient)
+            change_colors(peak_line, max_value);
+        for (int col = cur_col, i = 0; i < bar_width; i++, col++) {
+            int x, y;
+            get_screen_coords(peak_line, col, max_value, ORIENT_BOTTOM, &x, &y);
+            mvaddwstr(y, x, peak_heights[(peaks[bar] - 1) % num_bar_heights]);
+        }
+    }
+}
+
 int draw_terminal_ncurses(int is_tty, int dimension_value, int dimension_bar, int bars_count,
                           int bar_width, int bar_spacing, int rest, const int bars[],
-                          int previous_frame[], const int base[], const int previous_base[],
+                          int previous_frame[], const int peaks[], const int previous_peaks[],
+                          const int base[], const int previous_base[],
                           int gradient, int x_axis_info, enum orientation orientation) {
     const int max_value = dimension_value - 1;
 
@@ -352,6 +395,12 @@ int draw_terminal_ncurses(int is_tty, int dimension_value, int dimension_bar, in
             }
         }
     }
+
+    // peaks use the bottom-up line characters, so other orientations and the tty font
+    // are not supported yet
+    if (peaks && !is_tty && orientation == ORIENT_BOTTOM)
+        draw_peaks(max_value, bars_count, bar_width, bar_spacing, rest, bars, peaks,
+                   previous_peaks, gradient);
 
     refresh();
     return 0;

@@ -775,6 +775,11 @@ Keys:\n\
         int *right_bars = NULL;
         int *right_previous_frame = NULL;
 
+        int *peaks = NULL;
+        int *peak_hold = NULL;
+        int *previous_peaks = NULL;
+        int peak_hold_frames = 0, peak_fall_step = 1;
+
         float *bars_left, *bars_right;
         double *cava_out;
         struct waveform_history waveform = {0};
@@ -1074,6 +1079,17 @@ Keys:\n\
             memset(cava_out, 0, sizeof(double) * number_of_bars * audio.channels / output_channels);
             bars_base = (int *)calloc(number_of_bars, sizeof(int));
             previous_base = (int *)calloc(number_of_bars, sizeof(int));
+
+            if (p.peaks) {
+                peaks = (int *)calloc(number_of_bars, sizeof(int));
+                peak_hold = (int *)calloc(number_of_bars, sizeof(int));
+                previous_peaks = (int *)calloc(number_of_bars, sizeof(int));
+                peak_hold_frames = p.peak_hold_time * p.framerate / 1000;
+                // bars are measured in eighths of a terminal line, the speed in lines per second
+                peak_fall_step = (p.peak_fall_speed * 8 + p.framerate / 2) / p.framerate;
+                if (peak_fall_step < 1)
+                    peak_fall_step = 1;
+            }
 
             // the waveform is drawn as a line from a base to a top value in each bar.
             // the pixel is the smallest step the output can draw, in bar units.
@@ -1577,6 +1593,16 @@ Keys:\n\
                     if (bars[n] != previous_frame[n])
                         re_paint = 1;
 #endif
+                    if (p.peaks) {
+                        if (bars[n] >= peaks[n]) {
+                            peaks[n] = bars[n];
+                            peak_hold[n] = peak_hold_frames;
+                        } else if (peak_hold[n] > 0) {
+                            peak_hold[n]--;
+                        } else {
+                            peaks[n] = max(peaks[n] - peak_fall_step, bars[n]);
+                        }
+                    }
                 }
 
                 // output: draw processed input
@@ -1623,42 +1649,43 @@ Keys:\n\
                             }
                             if (p.orientation == ORIENT_SPLIT_H) {
                                 rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             ORIENT_BOTTOM, &p);
+                                                             NULL, NULL, ORIENT_BOTTOM, &p);
                                 rc = draw_terminal_noncurses(right_bars, right_previous_frame, NULL,
-                                                             NULL, ORIENT_TOP, &p);
+                                                             NULL, NULL, NULL, ORIENT_TOP, &p);
                             }
                             if (p.orientation == ORIENT_SPLIT_V) {
                                 rc = draw_terminal_noncurses(right_bars, right_previous_frame, NULL,
-                                                             NULL, ORIENT_LEFT, &p);
+                                                             NULL, NULL, NULL, ORIENT_LEFT, &p);
                                 rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             ORIENT_RIGHT, &p);
+                                                             NULL, NULL, ORIENT_RIGHT, &p);
                             }
 
                         } else {
                             // pure mirrored split, same bars for both sides
                             if (p.orientation == ORIENT_SPLIT_H) {
                                 rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             ORIENT_BOTTOM, &p);
+                                                             NULL, NULL, ORIENT_BOTTOM, &p);
                                 rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             ORIENT_TOP, &p);
+                                                             NULL, NULL, ORIENT_TOP, &p);
                             } else if (p.orientation == ORIENT_SPLIT_V) {
                                 rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             ORIENT_LEFT, &p);
+                                                             NULL, NULL, ORIENT_LEFT, &p);
                                 rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             ORIENT_RIGHT, &p);
+                                                             NULL, NULL, ORIENT_RIGHT, &p);
                             }
                         }
                     } else {
                         rc = draw_terminal_noncurses(bars, previous_frame, base,
-                                                     previous_base_frame, p.orientation, &p);
+                                                     previous_base_frame, peaks, previous_peaks,
+                                                     p.orientation, &p);
                     }
                     break;
                 case OUTPUT_NCURSES:
 #ifdef NCURSES
                     rc = draw_terminal_ncurses(
                         inAtty, *dimension_value / 8, *dimension_bar, number_of_bars, p.bar_width,
-                        p.bar_spacing, remainder, bars, previous_frame, base, previous_base_frame,
-                        p.gradient, p.xaxis, p.orientation);
+                        p.bar_spacing, remainder, bars, previous_frame, peaks, previous_peaks, base,
+                        previous_base_frame, p.gradient, p.xaxis, p.orientation);
                     break;
 #endif
                 case OUTPUT_RAW: {
@@ -1714,6 +1741,8 @@ Keys:\n\
 
                 memcpy(previous_frame, bars, number_of_bars * sizeof(int));
                 memcpy(previous_base, bars_base, number_of_bars * sizeof(int));
+                if (p.peaks)
+                    memcpy(previous_peaks, peaks, number_of_bars * sizeof(int));
                 if (p.output == OUTPUT_SDL_GLSL) {
                     memcpy(previous_bars_raw, bars_raw, number_of_bars * sizeof(float));
                 }
@@ -1757,6 +1786,12 @@ Keys:\n\
                 free(bars_left);
                 free(bars_right);
             }
+            free(peaks);
+            peaks = NULL;
+            free(peak_hold);
+            peak_hold = NULL;
+            free(previous_peaks);
+            previous_peaks = NULL;
             free(cava_out);
             waveform_free(&waveform);
             free(bars_base);
