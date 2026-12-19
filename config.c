@@ -936,6 +936,8 @@ bool load_config(char configPath[PATH_MAX], struct config_params *p, struct erro
 
     p->show_idle_bar_heads = iniparser_getint(ini, "output:show_idle_bar_heads", 1);
 
+    p->peaks = iniparser_getint(ini, "output:peaks", 0);
+
     p->waveform = iniparser_getint(ini, "output:waveform", 0);
     p->waveform_sync = iniparser_getint(ini, "output:waveform_sync", 0);
     p->waveform_duration = iniparser_getint(ini, "output:waveform_duration", 50);
@@ -1109,6 +1111,7 @@ bool load_config(char configPath[PATH_MAX], struct config_params *p, struct erro
 
     p->sync_updates = GetPrivateProfileInt("output", "synchronized_sync", 0, configPath);
     p->show_idle_bar_heads = GetPrivateProfileInt("output", "show_idle_bar_heads", 1, configPath);
+    p->peaks = GetPrivateProfileInt("output", "peaks", 0, configPath);
     p->waveform = GetPrivateProfileInt("output", "waveform", 0, configPath);
     p->waveform_sync = GetPrivateProfileInt("output", "waveform_sync", 0, configPath);
     p->waveform_duration = GetPrivateProfileInt("output", "waveform_duration", 50, configPath);

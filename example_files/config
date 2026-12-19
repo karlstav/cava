@@ -274,6 +274,9 @@
 # show a flat bar at the bottom of the screen when idle, 1 = on, 0 = off
 ; show_idle_bar_heads = 1
 
+# show a peak marker above each bar that holds for a moment and then slowly falls, 1 = on, 0 = off
+; peaks = 0
+
 # show waveform instead of frequency spectrum, 1 = on, 0 = off.
 # raw output prints a base and a top value for each bar, in that order.
 # sdl_glsl output is currently unsupported for waveform.
