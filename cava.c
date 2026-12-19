@@ -777,6 +777,8 @@ Keys:\n\
 
         int *peaks = NULL;
         int *peak_hold = NULL;
+        int *previous_peaks = NULL;
+        int peak_hold_frames = 0, peak_fall_step = 1;
 
         float *bars_left, *bars_right;
         double *cava_out;
@@ -1081,6 +1083,12 @@ Keys:\n\
             if (p.peaks) {
                 peaks = (int *)calloc(number_of_bars, sizeof(int));
                 peak_hold = (int *)calloc(number_of_bars, sizeof(int));
+                previous_peaks = (int *)calloc(number_of_bars, sizeof(int));
+                peak_hold_frames = p.peak_hold_time * p.framerate / 1000;
+                // bars are measured in eighths of a terminal line, the speed in lines per second
+                peak_fall_step = (p.peak_fall_speed * 8 + p.framerate / 2) / p.framerate;
+                if (peak_fall_step < 1)
+                    peak_fall_step = 1;
             }
 
             // the waveform is drawn as a line from a base to a top value in each bar.
@@ -1588,11 +1596,11 @@ Keys:\n\
                     if (p.peaks) {
                         if (bars[n] >= peaks[n]) {
                             peaks[n] = bars[n];
-                            peak_hold[n] = p.framerate / 2; // hold the peak for about half a second
+                            peak_hold[n] = peak_hold_frames;
                         } else if (peak_hold[n] > 0) {
                             peak_hold[n]--;
                         } else {
-                            peaks[n]--;
+                            peaks[n] = max(peaks[n] - peak_fall_step, bars[n]);
                         }
                     }
                 }
@@ -1675,8 +1683,8 @@ Keys:\n\
 #ifdef NCURSES
                     rc = draw_terminal_ncurses(
                         inAtty, *dimension_value / 8, *dimension_bar, number_of_bars, p.bar_width,
-                        p.bar_spacing, remainder, bars, previous_frame, base, previous_base_frame,
-                        p.gradient, p.xaxis, p.orientation);
+                        p.bar_spacing, remainder, bars, previous_frame, peaks, previous_peaks, base,
+                        previous_base_frame, p.gradient, p.xaxis, p.orientation);
                     break;
 #endif
                 case OUTPUT_RAW: {
@@ -1732,6 +1740,8 @@ Keys:\n\
 
                 memcpy(previous_frame, bars, number_of_bars * sizeof(int));
                 memcpy(previous_base, bars_base, number_of_bars * sizeof(int));
+                if (p.peaks)
+                    memcpy(previous_peaks, peaks, number_of_bars * sizeof(int));
                 if (p.output == OUTPUT_SDL_GLSL) {
                     memcpy(previous_bars_raw, bars_raw, number_of_bars * sizeof(float));
                 }
@@ -1779,6 +1789,8 @@ Keys:\n\
             peaks = NULL;
             free(peak_hold);
             peak_hold = NULL;
+            free(previous_peaks);
+            previous_peaks = NULL;
             free(cava_out);
             waveform_free(&waveform);
             free(bars_base);
