@@ -277,6 +277,12 @@
 # show a peak marker above each bar that holds for a moment and then slowly falls, 1 = on, 0 = off
 ; peaks = 0
 
+# how long a peak stays in place before it starts to fall, in milliseconds
+; peak_hold_time = 100
+
+# how fast a peak falls, in terminal lines per second
+; peak_fall_speed = 35
+
 # show waveform instead of frequency spectrum, 1 = on, 0 = off.
 # raw output prints a base and a top value for each bar, in that order.
 # sdl_glsl output is currently unsupported for waveform.
