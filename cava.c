@@ -775,6 +775,9 @@ Keys:\n\
         int *right_bars = NULL;
         int *right_previous_frame = NULL;
 
+        int *peaks = NULL;
+        int *peak_hold = NULL;
+
         float *bars_left, *bars_right;
         double *cava_out;
         struct waveform_history waveform = {0};
@@ -1074,6 +1077,11 @@ Keys:\n\
             memset(cava_out, 0, sizeof(double) * number_of_bars * audio.channels / output_channels);
             bars_base = (int *)calloc(number_of_bars, sizeof(int));
             previous_base = (int *)calloc(number_of_bars, sizeof(int));
+
+            if (p.peaks) {
+                peaks = (int *)calloc(number_of_bars, sizeof(int));
+                peak_hold = (int *)calloc(number_of_bars, sizeof(int));
+            }
 
             // the waveform is drawn as a line from a base to a top value in each bar.
             // the pixel is the smallest step the output can draw, in bar units.
@@ -1577,6 +1585,16 @@ Keys:\n\
                     if (bars[n] != previous_frame[n])
                         re_paint = 1;
 #endif
+                    if (p.peaks) {
+                        if (bars[n] >= peaks[n]) {
+                            peaks[n] = bars[n];
+                            peak_hold[n] = p.framerate / 2; // hold the peak for about half a second
+                        } else if (peak_hold[n] > 0) {
+                            peak_hold[n]--;
+                        } else {
+                            peaks[n]--;
+                        }
+                    }
                 }
 
                 // output: draw processed input
@@ -1757,6 +1775,10 @@ Keys:\n\
                 free(bars_left);
                 free(bars_right);
             }
+            free(peaks);
+            peaks = NULL;
+            free(peak_hold);
+            peak_hold = NULL;
             free(cava_out);
             waveform_free(&waveform);
             free(bars_base);
