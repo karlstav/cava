@@ -1294,14 +1294,14 @@ bool load_colors(char *themeFile, struct config_params *p, struct error_s *error
                             p->horizontal_gradient_colors[7], 9, themeFile);
 #endif
     p->gradient_count = 0;
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 8; ++i) {
         if (strcmp(p->gradient_colors[i], "not_set") != 0)
             p->gradient_count++;
         else
             break;
     }
     p->horizontal_gradient_count = 0;
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 8; ++i) {
         if (strcmp(p->horizontal_gradient_colors[i], "not_set") != 0)
             p->horizontal_gradient_count++;
         else
