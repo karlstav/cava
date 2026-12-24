@@ -78,9 +78,11 @@ void init_sdl_surface(int *w, int *h, char *const fg_color_string, char *const b
                       int gradient, int gradient_count, char **gradient_color_strings) {
     SDL_GetWindowSize(gWindow, w, h);
 
+    // show the background right away, draw_sdl only draws when the bars change
     parse_color(bg_color_string, &bg_color);
-    SDL_SetRenderDrawColor(gRenderer, fg_color.RGB[0], fg_color.RGB[1], fg_color.RGB[2], 0xFF);
+    SDL_SetRenderDrawColor(gRenderer, bg_color.RGB[0], bg_color.RGB[1], bg_color.RGB[2], 0xFF);
     SDL_RenderClear(gRenderer);
+    SDL_RenderPresent(gRenderer);
 
     parse_color(fg_color_string, &fg_color);
     SDL_SetRenderDrawColor(gRenderer, fg_color.RGB[0], fg_color.RGB[1], fg_color.RGB[2], 0xFF);
