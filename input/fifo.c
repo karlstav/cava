@@ -4,10 +4,8 @@
 #include <time.h>
 
 int open_fifo(const char *path) {
-    int fd = open(path, O_RDONLY);
-    int flags = fcntl(fd, F_GETFL, 0);
-    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-    return fd;
+    // without O_NONBLOCK, open would block until something opens the fifo for writing
+    return open(path, O_RDONLY | O_NONBLOCK);
 }
 
 // input: FIFO
@@ -35,9 +33,11 @@ void *input_fifo(void *data) {
 
                 if (time_since_last_input > 10) {
                     reset_output_buffers(audio);
-                    close(fd);
 
-                    fd = open_fifo(audio->source);
+                    // open before closing, so a writer never finds the fifo without a reader
+                    int new_fd = open_fifo(audio->source);
+                    close(fd);
+                    fd = new_fd;
                     time_since_last_input = 0;
                     offset = 0;
                 }
@@ -45,7 +45,10 @@ void *input_fifo(void *data) {
                 offset += num_read;
                 time_since_last_input = 0;
             }
-        } while (offset < sizeof(buf));
+        } while (offset < sizeof(buf) && !audio->terminate);
+
+        if (offset < sizeof(buf)) // terminated while waiting for input
+            break;
 
         write_to_cava_input_buffers(audio->input_buffer_size, buf, audio);
         if (test_mode) {
