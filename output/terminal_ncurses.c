@@ -59,7 +59,7 @@ static void remember_color_definition(NCURSES_COLOR_T color_number) {
 }
 */
 // ncurses use color range [0, 1000], and we - [0, 255]
-#define CURSES_COLOR_COEFFICIENT(X) ((X)*1000.0 / 0xFF + 0.5)
+#define CURSES_COLOR_COEFFICIENT(X) ((X) * 1000.0 / 0xFF + 0.5)
 #define COLORS_STRUCT_NORMALIZE(X)                                                                 \
     CURSES_COLOR_COEFFICIENT(X.R), CURSES_COLOR_COEFFICIENT(X.G), CURSES_COLOR_COEFFICIENT(X.B)
 
@@ -308,8 +308,8 @@ static void draw_peaks(int max_value, int bars_count, int bar_width, int bar_spa
 int draw_terminal_ncurses(int is_tty, int dimension_value, int dimension_bar, int bars_count,
                           int bar_width, int bar_spacing, int rest, const int bars[],
                           int previous_frame[], const int peaks[], const int previous_peaks[],
-                          const int base[], const int previous_base[],
-                          int gradient, int x_axis_info, enum orientation orientation) {
+                          const int base[], const int previous_base[], int gradient,
+                          int x_axis_info, enum orientation orientation) {
     const int max_value = dimension_value - 1;
 
     // output: check if terminal has been resized
@@ -399,8 +399,8 @@ int draw_terminal_ncurses(int is_tty, int dimension_value, int dimension_bar, in
     // peaks use the bottom-up line characters, so other orientations and the tty font
     // are not supported yet
     if (peaks && !is_tty && orientation == ORIENT_BOTTOM)
-        draw_peaks(max_value, bars_count, bar_width, bar_spacing, rest, bars, peaks,
-                   previous_peaks, gradient);
+        draw_peaks(max_value, bars_count, bar_width, bar_spacing, rest, bars, peaks, previous_peaks,
+                   gradient);
 
     refresh();
     return 0;

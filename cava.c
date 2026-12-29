@@ -1648,36 +1648,36 @@ Keys:\n\
                                 right_previous_frame[i] = previous_frame[i + number_of_bars / 2];
                             }
                             if (p.orientation == ORIENT_SPLIT_H) {
-                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             NULL, NULL, ORIENT_BOTTOM, &p);
+                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL, NULL,
+                                                             NULL, ORIENT_BOTTOM, &p);
                                 rc = draw_terminal_noncurses(right_bars, right_previous_frame, NULL,
                                                              NULL, NULL, NULL, ORIENT_TOP, &p);
                             }
                             if (p.orientation == ORIENT_SPLIT_V) {
                                 rc = draw_terminal_noncurses(right_bars, right_previous_frame, NULL,
                                                              NULL, NULL, NULL, ORIENT_LEFT, &p);
-                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             NULL, NULL, ORIENT_RIGHT, &p);
+                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL, NULL,
+                                                             NULL, ORIENT_RIGHT, &p);
                             }
 
                         } else {
                             // pure mirrored split, same bars for both sides
                             if (p.orientation == ORIENT_SPLIT_H) {
-                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             NULL, NULL, ORIENT_BOTTOM, &p);
-                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             NULL, NULL, ORIENT_TOP, &p);
+                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL, NULL,
+                                                             NULL, ORIENT_BOTTOM, &p);
+                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL, NULL,
+                                                             NULL, ORIENT_TOP, &p);
                             } else if (p.orientation == ORIENT_SPLIT_V) {
-                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             NULL, NULL, ORIENT_LEFT, &p);
-                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL,
-                                                             NULL, NULL, ORIENT_RIGHT, &p);
+                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL, NULL,
+                                                             NULL, ORIENT_LEFT, &p);
+                                rc = draw_terminal_noncurses(bars, previous_frame, NULL, NULL, NULL,
+                                                             NULL, ORIENT_RIGHT, &p);
                             }
                         }
                     } else {
-                        rc = draw_terminal_noncurses(bars, previous_frame, base,
-                                                     previous_base_frame, peaks, previous_peaks,
-                                                     p.orientation, &p);
+                        rc =
+                            draw_terminal_noncurses(bars, previous_frame, base, previous_base_frame,
+                                                    peaks, previous_peaks, p.orientation, &p);
                     }
                     break;
                 case OUTPUT_NCURSES:
