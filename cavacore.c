@@ -323,9 +323,11 @@ void cava_execute(double *cava_in, int new_samples, double *cava_out, struct cav
         // process: approximate actual framerate. This will be off by +10% at 60 fps, but should be
         // good enough for the autosens and smoothing algorithms to be adjusted accordingly if
         // framerate is a lot more or less.
+        double framerate = (double)p->rate * p->frame_skip / (new_samples / p->audio_channels);
+        // if the input has been paused this is way too high, don't let it throw off the average
+        framerate = fmin(framerate, p->framerate * 4);
         p->framerate -= p->framerate / 64.0;
-        p->framerate +=
-            (double)(p->rate * p->frame_skip) / (new_samples / p->audio_channels) / 64.0;
+        p->framerate += framerate / 64.0;
         p->frame_skip = 1;
 
         // shifting input buffer
@@ -345,7 +347,7 @@ void cava_execute(double *cava_in, int new_samples, double *cava_out, struct cav
                 silence = 0;
             }
         }
-    } else {
+    } else if (p->frame_skip < p->rate) {
         p->frame_skip++;
     }
 

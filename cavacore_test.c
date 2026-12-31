@@ -88,6 +88,12 @@ void main() {
 #ifdef PIPEWIRE
     thr_id = pthread_create(&p_thread, NULL, input_pipewire, (void *)&audio);
 #endif
+#ifndef AUDIO_INPUT
+    printf("running cava execute 3600 times without new samples, a paused input should not affect "
+           "the result\n\n");
+    for (int k = 0; k < 3600; k++)
+        cava_execute(cava_in, 0, cava_out, plan);
+#endif
     printf("running cava execute 300 times (about 3.5 seconds run time)\n\n");
     for (int k = 0; k < 300; k++) {
 #ifdef AUDIO_INPUT
