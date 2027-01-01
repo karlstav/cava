@@ -18,7 +18,7 @@
 
 #include <sys/stat.h>
 
-#define NUMBER_OF_SHADERS 11
+#define NUMBER_OF_SHADERS 13
 
 #define NUMBER_OF_THEMES 2
 
@@ -38,6 +38,8 @@
 #define IDR_ORION_SATURN_SUBRING_SHADER 110
 #define IDR_ORION_SATURN_CORE_SHADER 111
 #define IDR_WINAMP_SPECTRUM_SHADER 112
+#define IDR_WAVEFORM_GEOMETRY 114
+#define IDR_WAVEFORM_SHADER 115
 
 #define IDR_SOLARIZED_DARK_THEME 501
 #define IDR_TRICOLOR_THEME 502
@@ -60,13 +62,19 @@ static void LoadFileInResource(int name, int type, DWORD *size, const char **dat
     }
 }
 
-int default_shader_data[NUMBER_OF_SHADERS] = {
-    IDR_NORTHERN_LIGHTS_SHADER,      IDR_PASS_THROUGH_SHADER,
-    IDR_BAR_SPECTRUM_SHADER,         IDR_WINAMP_LINE_STYLE_SPECTRUM_SHADER,
-    IDR_SPECTROGRAM_SHADER,          IDR_EYE_OF_PHI_SHADER,
-    IDR_ORION_CIRCLE_SHADER,         IDR_ORION_CIRCLE_ROTATE_SHADER,
-    IDR_ORION_SATURN_SUBRING_SHADER, IDR_ORION_SATURN_CORE_SHADER,
-    IDR_WINAMP_SPECTRUM_SHADER};
+int default_shader_data[NUMBER_OF_SHADERS] = {IDR_NORTHERN_LIGHTS_SHADER,
+                                              IDR_PASS_THROUGH_SHADER,
+                                              IDR_BAR_SPECTRUM_SHADER,
+                                              IDR_WINAMP_LINE_STYLE_SPECTRUM_SHADER,
+                                              IDR_SPECTROGRAM_SHADER,
+                                              IDR_EYE_OF_PHI_SHADER,
+                                              IDR_ORION_CIRCLE_SHADER,
+                                              IDR_ORION_CIRCLE_ROTATE_SHADER,
+                                              IDR_ORION_SATURN_SUBRING_SHADER,
+                                              IDR_ORION_SATURN_CORE_SHADER,
+                                              IDR_WINAMP_SPECTRUM_SHADER,
+                                              IDR_WAVEFORM_GEOMETRY,
+                                              IDR_WAVEFORM_SHADER};
 
 int default_theme_data[NUMBER_OF_THEMES] = {IDR_SOLARIZED_DARK_THEME, IDR_TRICOLOR_THEME};
 #else
@@ -86,6 +94,8 @@ INCTXT(orion_circle_rotate, "output/shaders/orion_circle_rotate.frag");
 INCTXT(orion_saturn_subring, "output/shaders/orion_saturn_subring.frag");
 INCTXT(orion_saturn_core, "output/shaders/orion_saturn_core.frag");
 INCTXT(winamp_spectrum, "output/shaders/winamp_spectrum.frag");
+INCTXT(waveform_geom, "output/shaders/waveform.geom");
+INCTXT(waveform, "output/shaders/waveform.frag");
 
 INCTXT(pass_throughvert, "output/shaders/pass_through.vert");
 
@@ -93,25 +103,37 @@ INCTXT(solarized_dark, "output/themes/solarized_dark");
 INCTXT(tricolor, "output/themes/tricolor");
 
 // INCTXT will create a char g<name>Data
-const char *default_shader_data[NUMBER_OF_SHADERS] = {
-    gnorthern_lightsfragData,  gpass_throughvertData,
-    gbar_spectrumData,         gwinamp_line_style_spectrumData,
-    gspectrogramData,          geye_of_phiData,
-    gorion_circleData,         gorion_circle_rotateData,
-    gorion_saturn_subringData, gorion_saturn_coreData,
-    gwinamp_spectrumData};
+const char *default_shader_data[NUMBER_OF_SHADERS] = {gnorthern_lightsfragData,
+                                                      gpass_throughvertData,
+                                                      gbar_spectrumData,
+                                                      gwinamp_line_style_spectrumData,
+                                                      gspectrogramData,
+                                                      geye_of_phiData,
+                                                      gorion_circleData,
+                                                      gorion_circle_rotateData,
+                                                      gorion_saturn_subringData,
+                                                      gorion_saturn_coreData,
+                                                      gwinamp_spectrumData,
+                                                      gwaveform_geomData,
+                                                      gwaveformData};
 
 const char *default_theme_data[NUMBER_OF_THEMES] = {gsolarized_darkData, gtricolorData};
 #endif // _WIN32
 
 // name of the installed shader file, technically does not have to be the same as in the source
-const char *default_shader_name[NUMBER_OF_SHADERS] = {
-    "northern_lights.frag",      "pass_through.vert",
-    "bar_spectrum.frag",         "winamp_line_style_spectrum.frag",
-    "spectrogram.frag",          "eye_of_phi.frag",
-    "orion_circle.frag",         "orion_circle_rotate.frag",
-    "orion_saturn_subring.frag", "orion_saturn_core.frag",
-    "winamp_spectrum.frag"};
+const char *default_shader_name[NUMBER_OF_SHADERS] = {"northern_lights.frag",
+                                                      "pass_through.vert",
+                                                      "bar_spectrum.frag",
+                                                      "winamp_line_style_spectrum.frag",
+                                                      "spectrogram.frag",
+                                                      "eye_of_phi.frag",
+                                                      "orion_circle.frag",
+                                                      "orion_circle_rotate.frag",
+                                                      "orion_saturn_subring.frag",
+                                                      "orion_saturn_core.frag",
+                                                      "winamp_spectrum.frag",
+                                                      "waveform.geom",
+                                                      "waveform.frag"};
 const char *default_theme_name[NUMBER_OF_THEMES] = {"solarized_dark", "tricolor"};
 
 double smoothDef[5] = {1, 1, 1, 1, 1};
@@ -507,10 +529,6 @@ bool validate_config(struct config_params *p, struct error_s *error) {
         return false;
     }
 
-    if (p->waveform && p->output == OUTPUT_SDL_GLSL) {
-        write_errorf(error, "waveform mode currently does not support sdl_glsl output\n");
-        return false;
-    }
     if (p->waveform_duration < 10 || p->waveform_duration > 250) {
         write_errorf(error, "waveform_duration must be between 10 and 250 ms\n");
         return false;
@@ -672,6 +690,13 @@ bool validate_config(struct config_params *p, struct error_s *error) {
     return validate_colors(p, error);
 }
 
+static char *shader_path(const char *home, const char *name) {
+    char *path = malloc(strlen(home) + sizeof("/shaders/") + strlen(name));
+    if (path)
+        sprintf(path, "%s/shaders/%s", home, name);
+    return path;
+}
+
 bool load_config(char configPath[PATH_MAX], struct config_params *p, struct error_s *error) {
 
     FILE *fp;
@@ -749,7 +774,7 @@ bool load_config(char configPath[PATH_MAX], struct config_params *p, struct erro
         if (fp) {
             fseek(fp, 0, SEEK_END);
             if (ftell(fp) == 0) {
-                printf("shader file is empty, creating default shader file\n");
+                fprintf(stderr, "shader file is empty, creating default shader file\n");
 #ifndef _WIN32
                 fwrite(default_shader_data[i], strlen(default_shader_data[i]), sizeof(char), fp);
 #else
@@ -958,8 +983,10 @@ bool load_config(char configPath[PATH_MAX], struct config_params *p, struct erro
     p->sync_updates = iniparser_getint(ini, "output:synchronized_sync", 0);
 
     vertexShader = strdup(iniparser_getstring(ini, "output:vertex_shader", "pass_through.vert"));
-    fragmentShader =
-        strdup(iniparser_getstring(ini, "output:fragment_shader", "bar_spectrum.frag"));
+    const char *geometryShader =
+        iniparser_getstring(ini, "output:geometry_shader", "waveform.geom");
+    fragmentShader = strdup(iniparser_getstring(
+        ini, "output:fragment_shader", p->waveform ? "waveform.frag" : "bar_spectrum.frag"));
 
     // read & validate: eq
     p->userEQ_keys = iniparser_getsecnkeys(ini, "eq");
@@ -1075,7 +1102,6 @@ bool load_config(char configPath[PATH_MAX], struct config_params *p, struct erro
         return false;
     }
     free(input_method_name);
-    iniparser_freedict(ini);
 #else
     GetPrivateProfileString("output", "method", "noncurses", outputMethod, 16, configPath);
 
@@ -1203,20 +1229,30 @@ bool load_config(char configPath[PATH_MAX], struct config_params *p, struct erro
 
     GetPrivateProfileString("output", "vertex_shader", "pass_through.vert", vertexShader, 64,
                             configPath);
-    GetPrivateProfileString("output", "fragment_shader", "bar_spectrum.frag", fragmentShader, 64,
+    char geometryShader[64];
+    GetPrivateProfileString("output", "geometry_shader", "waveform.geom", geometryShader, 64,
+                            configPath);
+    GetPrivateProfileString("output", "fragment_shader",
+                            p->waveform ? "waveform.frag" : "bar_spectrum.frag", fragmentShader, 64,
                             configPath);
 
 #endif
-    p->fragment_shader = malloc(sizeof(char) * PATH_MAX);
-    p->vertex_shader = malloc(sizeof(char) * PATH_MAX);
+    bool glsl_waveform = p->waveform && strcmp(outputMethod, "sdl_glsl") == 0;
+    p->vertex_shader = shader_path(cava_config_home, vertexShader);
+    p->geometry_shader = glsl_waveform ? shader_path(cava_config_home, geometryShader) : NULL;
+    p->fragment_shader = shader_path(cava_config_home, fragmentShader);
+#ifndef _WIN32
+    iniparser_freedict(ini);
+#endif
 
-    sprintf(p->vertex_shader, "%s/shaders/%s", cava_config_home, vertexShader);
-    sprintf(p->fragment_shader, "%s/shaders/%s", cava_config_home, fragmentShader);
-
-    result = validate_config(p, error);
     free(cava_config_home);
+    if (!p->vertex_shader || !p->fragment_shader || (glsl_waveform && !p->geometry_shader)) {
+        write_errorf(error, "Could not allocate shader paths.\n");
+        free_config(p);
+        return false;
+    }
 
-    return result;
+    return validate_config(p, error);
 }
 
 bool load_colors(char *themeFile, struct config_params *p, struct error_s *error) {
@@ -1369,6 +1405,7 @@ bool get_themeFile(char configPath[PATH_MAX], struct config_params *p, char *cav
 void free_config(struct config_params *p) {
     if (p->vertex_shader)
         free(p->vertex_shader);
+    free(p->geometry_shader);
     if (p->fragment_shader)
         free(p->fragment_shader);
     if (p->color)
@@ -1389,6 +1426,7 @@ void free_config(struct config_params *p) {
     p->color = NULL;
     p->bcolor = NULL;
     p->vertex_shader = NULL;
+    p->geometry_shader = NULL;
     p->fragment_shader = NULL;
     p->raw_target = NULL;
     p->audio_source = NULL;

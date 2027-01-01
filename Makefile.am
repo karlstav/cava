@@ -26,6 +26,8 @@ EXTRA_DIST = \
     output/shaders/orion_saturn_subring.frag \
     output/shaders/orion_saturn_core.frag \
     output/shaders/winamp_spectrum.frag \
+    output/shaders/waveform.geom \
+    output/shaders/waveform.frag \
     output/themes/solarized_dark \
     output/themes/tricolor \
     example_files/config \

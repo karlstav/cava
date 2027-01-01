@@ -24,6 +24,9 @@ GLint uniform_time;
 GLint uniform_input_texture;
 GLuint fbo;
 GLuint texture;
+static GLuint waveform_texture;
+static GLfloat (*waveform_ranges)[2];
+static bool waveform_redraw;
 uint64_t start_counter;
 double perf_freq;
 
@@ -43,15 +46,17 @@ static void parse_color(char *color_string, struct colors *color) {
 
 GLuint get_shader(GLenum, const char *);
 
-GLuint custom_shaders(const char *, const char *);
+GLuint custom_shaders(const char *, const char *, const char *);
 
 const char *read_file(const char *);
 
 GLuint compile_shader(GLenum type, const char **);
 GLuint program_check(GLuint);
 
-void init_sdl_glsl_window(int width, int height, int x, int y, int full_screen,
-                          char *const vertex_shader, char *const fragmnet_shader) {
+static void init_spectrum(int width, int height);
+
+void init_sdl_glsl_window(const struct config_params *p) {
+    int width = p->sdl_width, height = p->sdl_height, x = p->sdl_x, y = p->sdl_y;
     if (SDL_Init(SDL_INIT_VIDEO) < 0) {
         fprintf(stderr, "SDL could not initialize! SDL_Error: %s\n", SDL_GetError());
         exit(1);
@@ -72,7 +77,7 @@ void init_sdl_glsl_window(int width, int height, int x, int y, int full_screen,
 
     Uint32 sdl_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
 
-    if (sdl_load_full_screen(full_screen) == 1)
+    if (sdl_load_full_screen(p->sdl_full_screen) == 1)
         sdl_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 
     glWindow = SDL_CreateWindow("cava", x, y, width, height, sdl_flags);
@@ -104,7 +109,7 @@ void init_sdl_glsl_window(int width, int height, int x, int y, int full_screen,
     perf_freq = (double)SDL_GetPerformanceFrequency();
     start_counter = SDL_GetPerformanceCounter();
 
-    shading_program = custom_shaders(vertex_shader, fragmnet_shader);
+    shading_program = custom_shaders(p->vertex_shader, p->geometry_shader, p->fragment_shader);
     glReleaseShaderCompiler();
     if (shading_program == 0) {
         fprintf(stderr, "could not compile shaders: %s\n", SDL_GetError());
@@ -112,7 +117,41 @@ void init_sdl_glsl_window(int width, int height, int x, int y, int full_screen,
     }
 
     glUseProgram(shading_program);
+    uniform_bars_count = glGetUniformLocation(shading_program, "bars_count");
+    uniform_time = glGetUniformLocation(shading_program, "shader_time");
 
+    GLuint gVAO = 0;
+    glGenVertexArrays(1, &gVAO);
+    glBindVertexArray(gVAO);
+
+    if (p->waveform) {
+        GLint sampler = glGetUniformLocation(shading_program, "waveform_ranges");
+        if (sampler == -1) {
+            fprintf(stderr, "Waveform shader must use sampler2D waveform_ranges.\n");
+            exit(1);
+        }
+        uniform_input_texture = -1;
+        glUniform1i(sampler, 0);
+        glUniform1i(glGetUniformLocation(shading_program, "waveform_underpaint"),
+                    p->waveform_underpaint);
+        glGenTextures(1, &waveform_texture);
+        glBindTexture(GL_TEXTURE_2D, waveform_texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    } else {
+        init_spectrum(width, height);
+    }
+
+    int error = glGetError();
+    if (error != 0) {
+        fprintf(stderr, "glError on init: %d\n", error);
+        exit(1);
+    }
+}
+
+static void init_spectrum(int width, int height) {
     GLint gVertexPos2DLocation = -1;
 
     gVertexPos2DLocation = glGetAttribLocation(shading_program, "vertexPosition_modelspace");
@@ -137,20 +176,11 @@ void init_sdl_glsl_window(int width, int height, int x, int y, int full_screen,
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gIBO);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, 4 * sizeof(GLuint), indexData, GL_STATIC_DRAW);
 
-    GLuint gVAO = 0;
-    glGenVertexArrays(1, &gVAO);
-    glBindVertexArray(gVAO);
     glEnableVertexAttribArray(gVertexPos2DLocation);
-
-    glBindBuffer(GL_ARRAY_BUFFER, gVBO);
     glVertexAttribPointer(gVertexPos2DLocation, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(GLfloat), NULL);
-
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gIBO);
 
     uniform_bars = glGetUniformLocation(shading_program, "bars");
     uniform_previous_bars = glGetUniformLocation(shading_program, "previous_bars");
-    uniform_bars_count = glGetUniformLocation(shading_program, "bars_count");
-    uniform_time = glGetUniformLocation(shading_program, "shader_time");
     uniform_input_texture = glGetUniformLocation(shading_program, "inputTexture");
 
     if (uniform_input_texture != -1) {
@@ -174,82 +204,111 @@ void init_sdl_glsl_window(int width, int height, int x, int y, int full_screen,
         // Unbind the framebuffer
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
-
-    int error = glGetError();
-    if (error != 0) {
-        fprintf(stderr, "glError on init: %d\n", error);
-        exit(1);
-    }
 }
 
-void init_sdl_glsl_surface(int *w, int *h, char *const fg_color_string, char *const bg_color_string,
-                           int bar_width, int bar_spacing, int gradient, int gradient_count,
-                           char **gradient_color_strings) {
+void update_sdl_glsl_colors(const struct config_params *p) {
     struct colors color = {0};
 
     GLint uniform_bg_col;
     uniform_bg_col = glGetUniformLocation(shading_program, "bg_color");
-    parse_color(bg_color_string, &color);
+    parse_color(waveform_texture && !strcmp(p->bcolor, "default") ? "#111111" : p->bcolor, &color);
+    if (waveform_texture) {
+        glClearColor(color.R / 255.f, color.G / 255.f, color.B / 255.f, 1.f);
+        waveform_redraw = true;
+    }
     glUniform3f(uniform_bg_col, (float)color.R / 255.0, (float)color.G / 255.0,
                 (float)color.B / 255.0);
 
     GLint uniform_fg_col;
     uniform_fg_col = glGetUniformLocation(shading_program, "fg_color");
-    parse_color(fg_color_string, &color);
+    parse_color(waveform_texture && !strcmp(p->color, "default") ? "#33cccc" : p->color, &color);
     glUniform3f(uniform_fg_col, (float)color.R / 255.0, (float)color.G / 255.0,
                 (float)color.B / 255.0);
 
-    GLint uniform_res;
-    uniform_res = glGetUniformLocation(shading_program, "u_resolution");
-    SDL_GetWindowSize(glWindow, w, h);
-    glUniform3f(uniform_res, (float)*w, (float)*h, 0.0f);
-
-    GLint uniform_bar_width;
-    uniform_bar_width = glGetUniformLocation(shading_program, "bar_width");
-    glUniform1i(uniform_bar_width, bar_width);
-
-    GLint uniform_bar_spacing;
-    uniform_bar_spacing = glGetUniformLocation(shading_program, "bar_spacing");
-    glUniform1i(uniform_bar_spacing, bar_spacing);
-
     GLint uniform_gradient_count;
     uniform_gradient_count = glGetUniformLocation(shading_program, "gradient_count");
-    if (gradient == 0)
-        gradient_count = 0;
+    int gradient_count = p->gradient ? p->gradient_count : 0;
     glUniform1i(uniform_gradient_count, gradient_count);
 
     GLint uniform_gradient_colors;
     uniform_gradient_colors = glGetUniformLocation(shading_program, "gradient_colors");
     float gradient_colors[8][3] = {0};
     for (int i = 0; i < gradient_count; i++) {
-        parse_color(gradient_color_strings[i], &color);
+        parse_color(p->gradient_colors[i], &color);
         gradient_colors[i][0] = (float)color.R / 255.0;
         gradient_colors[i][1] = (float)color.G / 255.0;
         gradient_colors[i][2] = (float)color.B / 255.0;
     }
     glUniform3fv(uniform_gradient_colors, 8, (const GLfloat *)gradient_colors);
+}
 
+void init_sdl_glsl_surface(int *w, int *h, const struct config_params *p) {
+    update_sdl_glsl_colors(p);
+    if (waveform_texture) {
+        SDL_GL_GetDrawableSize(glWindow, w, h);
+        glViewport(0, 0, *w, *h);
+    } else {
+        SDL_GetWindowSize(glWindow, w, h);
+    }
+
+    glUniform3f(glGetUniformLocation(shading_program, "u_resolution"), (float)*w, (float)*h, 0.0f);
+    if (waveform_texture)
+        return; // Draw once the first waveform has been uploaded.
+
+    glUniform1i(glGetUniformLocation(shading_program, "bar_width"), p->bar_width);
+    glUniform1i(glGetUniformLocation(shading_program, "bar_spacing"), p->bar_spacing);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_INT, NULL);
     SDL_GL_SwapWindow(glWindow);
 }
 
-int draw_sdl_glsl(int bars_count, const float bars[], const float previous_bars[], int re_paint,
-                  int continuous_rendering) {
+int init_sdl_glsl_waveform(int fixedbars, int width) {
+    GLint limit;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+    if (fixedbars < 0 || fixedbars > limit) {
+        fprintf(stderr, "sdl_glsl waveform bars must be between 0 and %d on this GPU\n", limit);
+        exit(1);
+    }
+
+    int columns = fixedbars ? fixedbars : SDL_clamp(width, 1, limit);
+    free(waveform_ranges);
+    waveform_ranges = malloc(columns * sizeof(*waveform_ranges));
+    if (!waveform_ranges) {
+        fprintf(stderr, "Could not allocate GLSL waveform ranges.\n");
+        exit(1);
+    }
+
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, columns, 1, 0, GL_RG, GL_FLOAT, NULL);
+    return columns;
+}
+
+int draw_sdl_glsl(int bars_count, const float bars[], const float previous_bars[],
+                  const int waveform_base[], int height, int re_paint, int continuous_rendering) {
 
     int rc = 0;
     SDL_Event event;
 
-    if (re_paint || continuous_rendering) {
+    if ((re_paint || continuous_rendering || waveform_redraw) && (!waveform_base || height > 0)) {
         if (uniform_input_texture != -1) {
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, texture);
             glUniform1i(uniform_input_texture, 0);
         }
-        if (uniform_bars != -1)
-            glUniform1fv(uniform_bars, bars_count, bars);
-        if (uniform_previous_bars != -1)
-            glUniform1fv(uniform_previous_bars, bars_count, previous_bars);
+        if (waveform_base) {
+            for (int i = 0; i < bars_count; i++) {
+                waveform_ranges[i][0] = (float)waveform_base[i] / height;
+                waveform_ranges[i][1] = bars[i] / height;
+            }
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, bars_count, 1, GL_RG, GL_FLOAT,
+                            waveform_ranges);
+            waveform_redraw = false;
+        } else {
+            if (uniform_bars != -1)
+                glUniform1fv(uniform_bars, bars_count, bars);
+            if (uniform_previous_bars != -1)
+                glUniform1fv(uniform_previous_bars, bars_count, previous_bars);
+        }
+
         if (uniform_bars_count != -1)
             glUniform1i(uniform_bars_count, bars_count);
         if (uniform_time != -1) {
@@ -260,7 +319,11 @@ int draw_sdl_glsl(int bars_count, const float bars[], const float previous_bars[
         }
 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_INT, NULL);
+        if (waveform_base)
+            glDrawArrays(GL_POINTS, 0, SDL_max(1, bars_count - 1));
+        else
+            glDrawElements(GL_TRIANGLE_FAN, 4, GL_UNSIGNED_INT, NULL);
+
         SDL_GL_SwapWindow(glWindow);
 
         if (uniform_input_texture != -1) {
@@ -270,6 +333,9 @@ int draw_sdl_glsl(int bars_count, const float bars[], const float previous_bars[
         }
     }
     while (SDL_PollEvent(&event)) {
+        if (waveform_texture && event.type == SDL_WINDOWEVENT &&
+            event.window.event == SDL_WINDOWEVENT_EXPOSED)
+            waveform_redraw = true;
         if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
             glViewport(0, 0, event.window.data1, event.window.data2);
             if (uniform_input_texture != -1) {
@@ -305,6 +371,13 @@ int draw_sdl_glsl(int bars_count, const float bars[], const float previous_bars[
 
 // general: cleanup
 void cleanup_sdl_glsl(void) {
+    if (waveform_texture) {
+        glDeleteTextures(1, &waveform_texture);
+        waveform_texture = 0;
+        waveform_redraw = false;
+        free(waveform_ranges);
+        waveform_ranges = NULL;
+    }
     if (fbo != 0) {
         glDeleteFramebuffers(1, &fbo);
         fbo = 0;
@@ -353,7 +426,7 @@ const char *read_file(const char *filename) {
     return NULL;
 }
 
-GLuint custom_shaders(const char *vsPath, const char *fsPath) {
+GLuint custom_shaders(const char *vsPath, const char *gsPath, const char *fsPath) {
     GLuint vertexShader;
     GLuint fragmentShader;
 
@@ -363,6 +436,8 @@ GLuint custom_shaders(const char *vsPath, const char *fsPath) {
     shading_program = glCreateProgram();
 
     glAttachShader(shading_program, vertexShader);
+    if (gsPath)
+        glAttachShader(shading_program, get_shader(GL_GEOMETRY_SHADER, gsPath));
     glAttachShader(shading_program, fragmentShader);
 
     glLinkProgram(shading_program);

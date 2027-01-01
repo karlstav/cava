@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <locale.h>
 
 #ifdef HAVE_ALLOCA_H
@@ -495,6 +496,7 @@ Keys:\n\
         int inAterminal = 0;
 
         output_mode = p.output;
+        const bool glsl_waveform = p.waveform && output_mode == OUTPUT_SDL_GLSL;
 #ifndef _WIN32
         if ((output_mode == OUTPUT_NCURSES || output_mode == OUTPUT_NONCURSES) &&
             ttyname(0) != NULL) {
@@ -594,8 +596,8 @@ Keys:\n\
         audio.autoconnect = 0;
 
         audio.input_buffer_size = BUFFER_SIZE * audio.channels;
-        audio.cava_buffer_size = 16384; // this is the size at rates of 44100 or 48k, will be
-                                        // adjusted later if sample rate is unusual
+        // Allow a full callback before the input thread reports the sample rate.
+        audio.cava_buffer_size = glsl_waveform ? INT16_MAX + 1 : 16384;
 
         audio.cava_in = (double *)malloc(audio.cava_buffer_size * sizeof(double));
         memset(audio.cava_in, 0, sizeof(double) * audio.cava_buffer_size);
@@ -752,7 +754,7 @@ Keys:\n\
 
         int audio_channels = audio.channels;
 
-        if (p.upper_cut_off > (int)(audio.rate / 2)) {
+        if (!glsl_waveform && p.upper_cut_off > (int)(audio.rate / 2)) {
             cleanup();
             fprintf(stderr,
                     "higher cutoff frequency can't be higher than sample rate / 2\nhigher "
@@ -766,7 +768,7 @@ Keys:\n\
             p.stereo = 0;
 
         int output_channels = 1;
-        if (p.stereo)
+        if (p.stereo && !glsl_waveform)
             output_channels = 2;
 
         int *bars;
@@ -818,8 +820,7 @@ Keys:\n\
 #endif
 #ifdef SDL_GLSL
         if (output_mode == OUTPUT_SDL_GLSL) {
-            init_sdl_glsl_window(p.sdl_width, p.sdl_height, p.sdl_x, p.sdl_y, p.sdl_full_screen,
-                                 p.vertex_shader, p.fragment_shader);
+            init_sdl_glsl_window(&p);
             height = p.sdl_height;
             width = p.sdl_width;
             *dimension_value = 1;
@@ -856,9 +857,7 @@ Keys:\n\
 #ifdef SDL_GLSL
             // output: get sdl window size
             case OUTPUT_SDL_GLSL:
-                init_sdl_glsl_surface(&width, &height, p.color, p.bcolor, p.bar_width,
-                                      p.bar_spacing, p.gradient, p.gradient_count,
-                                      p.gradient_colors);
+                init_sdl_glsl_surface(&width, &height, &p);
                 break;
 #endif
             case OUTPUT_NONCURSES:
@@ -955,8 +954,12 @@ Keys:\n\
 
             // getting numbers of bars
             int number_of_bars = -1;
-            // handle for user setting too many bars
-            if (p.fixedbars) {
+            if (glsl_waveform) {
+#ifdef SDL_GLSL
+                // One trace across the drawable, independent of stereo pairs and spectrum spacing.
+                number_of_bars = init_sdl_glsl_waveform(p.fixedbars, width);
+#endif
+            } else if (p.fixedbars) {
                 number_of_bars = p.fixedbars;
                 if (number_of_bars * p.bar_width + p.fixedbars * p.bar_spacing - p.bar_spacing >
                     width) {
@@ -1001,7 +1004,7 @@ Keys:\n\
             }
 
             // checks if there is still extra room, will use this to center
-            if (p.center_align) {
+            if (p.center_align && !glsl_waveform) {
                 remainder = (*dimension_bar - number_of_bars * p.bar_width -
                              number_of_bars * p.bar_spacing + p.bar_spacing) /
                             2;
@@ -1039,44 +1042,73 @@ Keys:\n\
                                                      ((double)(number_of_bars / output_channels)));
             }
 
-            struct cava_plan *plan =
-                cava_init(number_of_bars / output_channels, audio.rate, audio.channels, p.autosens,
-                          p.noise_reduction, p.lower_cut_off, p.upper_cut_off, p.scaling);
+            // Size the queue once the input thread has negotiated the sample rate.
+            struct cava_plan *plan = NULL;
+            int64_t buffer_size;
+            if (glsl_waveform) {
+                // Texture columns can exceed the FFT size, so bypass the FFT plan.
+                if (!audio.rate || audio.rate > INT_MAX || audio_channels < 1 ||
+                    audio_channels > 2) {
+                    cleanup();
+                    fprintf(stderr, "Invalid waveform sample rate or channel count.\n");
+                    exit(EXIT_FAILURE);
+                }
 
-            if (plan->status == -1) {
-                cleanup();
-                fprintf(stderr, "Error initializing cava . %s", plan->error_message);
-                exit(EXIT_FAILURE);
+                // Allow two draw intervals plus a full callback for block boundaries.
+                int64_t frames = ((int64_t)audio.rate + p.framerate - 1) / p.framerate;
+                buffer_size = 2 * frames * audio_channels + INT16_MAX + 1;
+            } else {
+                plan = cava_init(number_of_bars / output_channels, audio.rate, audio.channels,
+                                 p.autosens, p.noise_reduction, p.lower_cut_off, p.upper_cut_off,
+                                 p.scaling);
+                if (plan->status == -1) {
+                    cleanup();
+                    fprintf(stderr, "Error initializing cava . %s", plan->error_message);
+                    exit(EXIT_FAILURE);
+                }
+                buffer_size = plan->input_buffer_size;
             }
 
-            // if the sample rate is unusual high or low, we need to adjust the input buffer size
-            // after the audio thread has started
-            if (plan->input_buffer_size != audio.cava_buffer_size) {
+            if (buffer_size != audio.cava_buffer_size) {
+                double *buffer =
+                    buffer_size <= INT_MAX ? calloc(buffer_size, sizeof(double)) : NULL;
+                if (!buffer) {
+                    cleanup();
+                    fprintf(stderr, "Could not allocate audio input buffer.\n");
+                    exit(EXIT_FAILURE);
+                }
                 pthread_mutex_lock(&audio.lock);
-                audio.cava_buffer_size = plan->input_buffer_size;
-                free(audio.cava_in);
-                audio.cava_in = (double *)malloc(audio.cava_buffer_size * sizeof(double));
-                memset(audio.cava_in, 0, sizeof(double) * audio.cava_buffer_size);
+                double *old_buffer = audio.cava_in;
+                audio.cava_in = buffer;
+                audio.cava_buffer_size = (int)buffer_size;
+                audio.samples_counter = 0;
                 pthread_mutex_unlock(&audio.lock);
+                free(old_buffer);
             }
 
-            bars_left = (float *)malloc(number_of_bars / output_channels * sizeof(float));
-            bars_right = (float *)malloc(number_of_bars / output_channels * sizeof(float));
-            memset(bars_left, 0, sizeof(float) * number_of_bars / output_channels);
-            memset(bars_right, 0, sizeof(float) * number_of_bars / output_channels);
+            bars_left = bars_right = previous_bars_raw = NULL;
+            cava_out = NULL;
+            if (!glsl_waveform) {
+                bars_left = (float *)malloc(number_of_bars / output_channels * sizeof(float));
+                bars_right = (float *)malloc(number_of_bars / output_channels * sizeof(float));
+                previous_bars_raw = (float *)malloc(number_of_bars * sizeof(float));
+                cava_out = (double *)malloc(number_of_bars * audio.channels / output_channels *
+                                            sizeof(double));
+
+                memset(bars_left, 0, sizeof(float) * number_of_bars / output_channels);
+                memset(bars_right, 0, sizeof(float) * number_of_bars / output_channels);
+                memset(previous_bars_raw, 0, sizeof(float) * number_of_bars);
+                memset(cava_out, 0,
+                       sizeof(double) * number_of_bars * audio.channels / output_channels);
+            }
 
             bars = (int *)malloc(number_of_bars * sizeof(int));
             bars_raw = (float *)malloc(number_of_bars * sizeof(float));
-            previous_bars_raw = (float *)malloc(number_of_bars * sizeof(float));
             previous_frame = (int *)malloc(number_of_bars * sizeof(int));
-            cava_out = (double *)malloc(number_of_bars * audio.channels / output_channels *
-                                        sizeof(double));
 
             memset(bars, 0, sizeof(int) * number_of_bars);
             memset(bars_raw, 0, sizeof(float) * number_of_bars);
-            memset(previous_bars_raw, 0, sizeof(float) * number_of_bars);
             memset(previous_frame, 0, sizeof(int) * number_of_bars);
-            memset(cava_out, 0, sizeof(double) * number_of_bars * audio.channels / output_channels);
             bars_base = (int *)calloc(number_of_bars, sizeof(int));
             previous_base = (int *)calloc(number_of_bars, sizeof(int));
 
@@ -1119,7 +1151,7 @@ Keys:\n\
             }
 
             // process: calculate x axis values
-            if (p.xaxis != NONE) {
+            if (plan && p.xaxis != NONE) {
                 double cut_off_frequency;
                 if (output_mode == OUTPUT_NONCURSES) {
                     printf("\r\033[%dB", lines + 1);
@@ -1301,10 +1333,14 @@ Keys:\n\
                         fprintf(stderr, "Error loading config. %s", error.message);
                         exit(EXIT_FAILURE);
                     }
-                    resizeTerminal = true;
                     reload_colors = 0;
                     free(themeFile);
-                    break;
+#ifdef SDL_GLSL
+                    if (glsl_waveform)
+                        update_sdl_glsl_colors(&p);
+                    else
+#endif
+                        resizeTerminal = true;
                 }
 
                 if (resizeTerminal)
@@ -1332,7 +1368,7 @@ Keys:\n\
                 pthread_mutex_unlock(&audio.lock);
 #ifndef _WIN32
 
-                if (output_mode != OUTPUT_SDL) {
+                if (output_mode != OUTPUT_SDL && !glsl_waveform) {
                     if (p.sleep_timer) {
                         int effective_framerate = p.framerate;
                         if (effective_framerate <= 0)
@@ -1445,7 +1481,7 @@ Keys:\n\
                     waveform_ranges(&waveform, number_of_bars, total, waveform_pixel, bars_raw,
                                     bars_base);
                     // paint everything under the waveform line, down to the bottom
-                    if (p.waveform_underpaint)
+                    if (p.waveform_underpaint && !glsl_waveform)
                         memset(bars_base, 0, number_of_bars * sizeof(int));
                 } else {
                     for (int n = 0; n < raw_number_of_bars; n++) {
@@ -1583,11 +1619,12 @@ Keys:\n\
                         bars[n] = 1;
 #ifdef SDL_GLSL
 
-                    if (output_mode == OUTPUT_SDL_GLSL)
+                    if (output_mode == OUTPUT_SDL_GLSL && !p.waveform)
                         bars[n] =
                             bars_raw[n] * 1000; // values are 0-1, only used to check for changes
 
-                    if (bars[n] != previous_frame[n])
+                    if (bars[n] != previous_frame[n] ||
+                        (glsl_waveform && bars_base[n] != previous_base[n]))
                         re_paint = 1;
 #endif
                     if (p.peaks) {
@@ -1625,7 +1662,8 @@ Keys:\n\
 #endif
 #ifdef SDL_GLSL
                 case OUTPUT_SDL_GLSL:
-                    rc = draw_sdl_glsl(number_of_bars, bars_raw, previous_bars_raw, re_paint,
+                    rc = draw_sdl_glsl(number_of_bars, bars_raw, previous_bars_raw,
+                                       p.waveform ? bars_base : NULL, height, re_paint,
                                        p.continuous_rendering);
                     break;
 #endif
@@ -1740,7 +1778,7 @@ Keys:\n\
                 memcpy(previous_base, bars_base, number_of_bars * sizeof(int));
                 if (p.peaks)
                     memcpy(previous_peaks, peaks, number_of_bars * sizeof(int));
-                if (p.output == OUTPUT_SDL_GLSL) {
+                if (p.output == OUTPUT_SDL_GLSL && !p.waveform) {
                     memcpy(previous_bars_raw, bars_raw, number_of_bars * sizeof(float));
                 }
 
@@ -1777,8 +1815,10 @@ Keys:\n\
                     frame_next_deadline(frame_deadline, monotonic_time_ns(), frame_time_ns);
                 wait_until(frame_deadline);
             } // resize terminal
-            cava_destroy(plan);
-            free(plan);
+            if (plan) {
+                cava_destroy(plan);
+                free(plan);
+            }
             if (audio_channels == 2) {
                 free(bars_left);
                 free(bars_right);

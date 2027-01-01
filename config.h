@@ -118,7 +118,8 @@ enum orientation {
 
 struct config_params {
     char *color, *bcolor, *raw_target, *audio_source, **gradient_colors,
-        **horizontal_gradient_colors, *data_format, *vertex_shader, *fragment_shader, *theme;
+        **horizontal_gradient_colors, *data_format, *vertex_shader, *geometry_shader,
+        *fragment_shader, *theme;
 
     char bar_delim, frame_delim;
     double monstercat, sens, noise_reduction, max_height, sdl_glsl_gain;
