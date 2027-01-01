@@ -13,6 +13,8 @@ IDI_APPICON ICON "app.ico"
 #define IDR_ORION_SATURN_SUBRING_SHADER 110
 #define IDR_ORION_SATURN_CORE_SHADER 111
 #define IDR_WINAMP_SPECTRUM_SHADER 112
+#define IDR_WAVEFORM_GEOMETRY 114
+#define IDR_WAVEFORM_SHADER 115
 
 #define IDR_SOLARIZED_DARK_THEME 501
 #define IDR_TRICOLOR_THEME 502
@@ -30,6 +32,8 @@ IDR_ORION_CIRCLE_ROTATE_SHADER TEXTFILE "../output/shaders/orion_circle_rotate.f
 IDR_ORION_SATURN_SUBRING_SHADER TEXTFILE "../output/shaders/orion_saturn_subring.frag"
 IDR_ORION_SATURN_CORE_SHADER TEXTFILE "../output/shaders/orion_saturn_core.frag"
 IDR_WINAMP_SPECTRUM_SHADER TEXTFILE "../output/shaders/winamp_spectrum.frag"
+IDR_WAVEFORM_GEOMETRY TEXTFILE "../output/shaders/waveform.geom"
+IDR_WAVEFORM_SHADER TEXTFILE "../output/shaders/waveform.frag"
 
 IDR_SOLARIZED_DARK_THEME TEXTFILE "../output/themes/solarized_dark"
 IDR_TRICOLOR_THEME TEXTFILE "../output/themes/tricolor"

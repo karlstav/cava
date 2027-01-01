@@ -25,6 +25,7 @@
 ; scaling = linear
 
 # The number of bars (0-512). 0 sets it to auto (fill up console).
+# For sdl_glsl waveform, the GPU's maximum texture width replaces the 512-bar limit.
 # Bars' width and space between bars in number of characters.
 ; bars = 0
 ; bar_width = 2
@@ -55,6 +56,7 @@
 
 # Seconds with no input before cava goes to sleep mode. Cava will not perform FFT or drawing and
 # only check for input once per second. Cava will wake up once input is detected. 0 = disable.
+# SDL and sdl_glsl waveform output keep polling window events and ignore this setting.
 ; sleep_timer = 0
 
 
@@ -238,9 +240,12 @@
 # Shaders for sdl_glsl, located in $HOME/.config/cava/shaders
 ; vertex_shader = pass_through.vert
 
-# Default spectrum shader
-# default value: bar_spectrum.frag
+# Default spectrum shader.
 ; fragment_shader = bar_spectrum.frag
+
+# Default waveform shaders (waveform = 1).
+; geometry_shader = waveform.geom
+; fragment_shader = waveform.frag
 
 # other styles shaders
 ; fragment_shader = eye_of_phi.frag
@@ -263,7 +268,7 @@
 # Enable for animated shaders so time-based effects keep updating.
 ; continuous_rendering = 0
 
-# SDL_GLSL only: gain applied to bar amplitudes before sending to shaders, in percent. Default: 100
+# SDL_GLSL spectrum only: gain applied to bar amplitudes before sending to shaders, in percent. Default: 100
 # 0 = mute, 100 = unchanged, >100 = amplify (shader input is clamped to the [0..1] range).
 ; sdl_glsl_gain = 100
 
@@ -286,7 +291,8 @@
 
 # show waveform instead of frequency spectrum, 1 = on, 0 = off.
 # raw output prints a base and a top value for each bar, in that order.
-# sdl_glsl output is currently unsupported for waveform.
+# sdl_glsl uses one column per pixel with bars = 0, ignoring bar_width and bar_spacing.
+# Leave geometry_shader and fragment_shader unset for the smooth curve (see SHADERS.md).
 ; waveform = 0
 
 # waveform only: how much audio, in milliseconds, is shown at once. 10 - 250. Default: 50.

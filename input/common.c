@@ -12,11 +12,9 @@ int write_to_cava_input_buffers(int16_t samples, unsigned char *buf, void *data)
     if (frames > audio->max_input_frames)
         audio->max_input_frames = frames;
     int bytes_per_sample = audio->format / 8;
-    if (audio->samples_counter + samples > audio->cava_buffer_size) {
+    if (samples > audio->cava_buffer_size - audio->samples_counter) {
         // buffer overflow, discard what ever is in the buffer and start over
-        for (uint16_t n = 0; n < audio->cava_buffer_size; n++) {
-            audio->cava_in[n] = 0;
-        }
+        memset(audio->cava_in, 0, audio->cava_buffer_size * sizeof(double));
         audio->samples_counter = 0;
         audio->buffer_generation++;
     }
@@ -52,9 +50,7 @@ int write_to_cava_input_buffers(int16_t samples, unsigned char *buf, void *data)
 void reset_output_buffers(struct audio_data *data) {
     struct audio_data *audio = (struct audio_data *)data;
     pthread_mutex_lock(&audio->lock);
-    for (uint16_t n = 0; n < audio->cava_buffer_size; n++) {
-        audio->cava_in[n] = 0;
-    }
+    memset(audio->cava_in, 0, audio->cava_buffer_size * sizeof(double));
     audio->samples_counter = audio->cava_buffer_size;
     audio->buffer_generation++;
     pthread_mutex_unlock(&audio->lock);
