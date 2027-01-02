@@ -170,10 +170,16 @@ void *input_pipewire(void *audiodata) {
     }
     pw_properties_setf(props, PW_KEY_NODE_LATENCY, "%u/%u", nom, data.cava_audio->rate);
 
-    if (data.cava_audio->active)
+    if (data.cava_audio->active) {
         pw_properties_set(props, PW_KEY_NODE_ALWAYS_PROCESS, "true");
-    else
+    } else {
+#if PW_CHECK_VERSION(0, 3, 75)
+        const char *passive = pw_check_library_version(1, 7, 0) ? "follow" : "true";
+        pw_properties_set(props, PW_KEY_NODE_PASSIVE, passive);
+#else
         pw_properties_set(props, PW_KEY_NODE_PASSIVE, "true");
+#endif
+    }
 
     if (data.cava_audio->virtual_node)
         pw_properties_set(props, PW_KEY_NODE_VIRTUAL, "true");
